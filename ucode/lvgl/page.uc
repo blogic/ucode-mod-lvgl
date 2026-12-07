@@ -9,6 +9,7 @@ import { subpage_load } from 'lvgl.loader';
 import { IMAGE_BACK, IMAGE_LOCK } from 'lvgl.assets';
 import { state, source_subscribe, source_release, source_seed,
 	 source_watch } from 'lvgl.sampler';
+import { notify_view } from 'lvgl.notify';
 
 let ctx;
 
@@ -65,6 +66,12 @@ function view_current() {
 		return lock_page;
 
 	return length(stack) ? stack[-1].page : pages[active];
+}
+
+/* With a PIN set, the idle screen and the keypad are what anyone in front of
+   the panel sees, so a notice holds back what it was told to keep private. */
+function shut_refresh() {
+	notify_view(pin_page != null && (locked || pinning));
 }
 
 function page_update(page, name) {
@@ -414,6 +421,7 @@ function pin_unlock() {
 	chrome_refresh();
 
 	lv.screen_load(screen);
+	shut_refresh();
 }
 
 /**
@@ -549,6 +557,7 @@ export function ui_build(page_list, lock, pin, pin_code, bg, scroll, clock_24h,
 	dots_refresh();
 
 	lv.screen_load(lock_screen);
+	shut_refresh();
 };
 
 /**
@@ -624,6 +633,7 @@ export function view_goto(which) {
 	chrome_refresh();
 
 	lv.screen_load(screen);
+	shut_refresh();
 
 	return true;
 };
@@ -664,6 +674,7 @@ export function view_lock() {
 	page_enter(lock_page);
 
 	lv.screen_load(lock_screen);
+	shut_refresh();
 };
 
 /**
@@ -681,6 +692,7 @@ export function view_pin() {
 	page_enter(pin_page);
 
 	lv.screen_load(pin_screen);
+	shut_refresh();
 
 	return true;
 };
@@ -706,4 +718,5 @@ export function view_wake() {
 	chrome_refresh();
 
 	lv.screen_load(screen);
+	shut_refresh();
 };
