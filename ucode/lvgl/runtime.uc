@@ -26,7 +26,6 @@ const BRIGHT_MIN = 10;
 const BRIGHT_MAX = 100;
 
 const BG_NONE	= 0;
-const BG_MAX	= 8;
 
 const CARD_OPA_MAX = 128;
 
@@ -155,9 +154,11 @@ function settings_read() {
 	if (bright != null && bright != '')
 		settings.brightness = brightness_clamp(+bright);
 
+	/* How many there are is the application's business: it picks the
+	   image and leaves the panel black for a number it does not have. */
 	let bg = +cursor.get(app_config, '@panel[0]', 'background');
 
-	if (bg >= BG_NONE && bg <= BG_MAX)
+	if (bg >= BG_NONE && bg == int(bg))
 		settings.background = bg;
 
 	let scroll = cursor.get(app_config, '@panel[0]', 'scroll');
