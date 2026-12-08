@@ -154,12 +154,15 @@ function settings_read() {
 	if (bright != null && bright != '')
 		settings.brightness = brightness_clamp(+bright);
 
-	/* How many there are is the application's business: it picks the
-	   image and leaves the panel black for a number it does not have. */
-	let bg = +cursor.get(app_config, '@panel[0]', 'background');
+	/* A number picks one the application ships; how many there are is
+	   its business, and it leaves the panel black for one it does not
+	   have. An absolute path names a PNG of one's own. */
+	let bg = cursor.get(app_config, '@panel[0]', 'background');
 
-	if (bg >= BG_NONE && bg == int(bg))
+	if (type(bg) == 'string' && substr(bg, 0, 1) == '/')
 		settings.background = bg;
+	else if (+bg >= BG_NONE && +bg == int(+bg))
+		settings.background = +bg;
 
 	let scroll = cursor.get(app_config, '@panel[0]', 'scroll');
 
