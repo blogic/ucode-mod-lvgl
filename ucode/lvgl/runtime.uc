@@ -8,6 +8,7 @@ import { monotonic, sampler_awake } from 'lvgl.sampler';
 import { view_lock, view_wake, view_pin, activity_watch, wake_watch,
 	 defer_watch, idle_watch, brightness_watch,
 	 nav_flush } from 'lvgl.page';
+import { notify_watch, notify_show, notify_status } from 'lvgl.notify';
 
 const ST_AWAKE	= 0;
 const ST_LOCKED	= 1;
@@ -31,6 +32,13 @@ const BG_MAX	= 8;
 const CARD_OPA_MAX = 128;
 
 const SECONDS_PER_MINUTE = 60;
+
+/* How a notice treats a panel at idle: light it over the idle screen and go
+   back to idle with the notice, or wake it as a touch would. */
+const WAKE_FULL	= 'full';
+
+/* How long a notice that stays until tapped keeps a dark panel lit. */
+const NOTICE_LIT = 30;
 
 const TICK_MIN_AWAKE	= 5;
 const TICK_MIN_LOCKED	= 50;
@@ -60,6 +68,7 @@ let mode = ST_LOCKED;
 let touched = 0;
 let wake_pending;
 let lit = true;
+let holding;
 let timers = {};
 
 function raw_for(pct) {
@@ -245,11 +254,52 @@ function idle_check() {
 		return;
 	}
 
-	if (!lit || settings.idle_mode != IDLE_BLANK)
+	if (!lit || holding || settings.idle_mode != IDLE_BLANK)
 		return;
 
 	backlight_set(false);
 	sampler_awake(false);
+}
+
+/* A notice on an idle panel: draw it, then light the glass under it. Runs
+   from uloop, so the frame can be drawn here. */
+function notice_hold(note) {
+	if (mode == ST_AWAKE) {
+		activity_mark();
+
+		return;
+	}
+
+	holding = true;
+	sampler_awake(true);
+	timers.hold.set((note.timeout || NOTICE_LIT) * 1000);
+
+	lv.refresh();
+	backlight_set(true);
+}
+
+function notice_release() {
+	timers.hold.set();
+
+	if (!holding)
+		return;
+
+	holding = false;
+
+	if (mode != ST_LOCKED)
+		return;
+
+	sampler_awake(settings.idle_mode == IDLE_ON);
+
+	if (settings.idle_mode == IDLE_BLANK)
+		backlight_set(false);
+}
+
+function notice_changed(shown, note) {
+	if (shown && notify_status()?.visible)
+		notice_hold(note);
+	else
+		notice_release();
 }
 
 function tick() {
@@ -280,6 +330,23 @@ export function runtime_wake() {
 };
 
 /**
+ * runtime_notify - put a notice up
+ * @opts: as for notify_show(), and wake: light, the default, to light an idle
+ *        panel only for as long as the notice is up, or full to wake it as a
+ *        touch would
+ *
+ * For a caller outside lv_timer_handler, such as the ubus object.
+ *
+ * Return: what notify_show() returns.
+ */
+export function runtime_notify(opts) {
+	if (opts?.wake == WAKE_FULL)
+		runtime_wake();
+
+	return notify_show(opts);
+};
+
+/**
  * runtime_init - read the settings and find the backlight
  * @opts: config, the uci config holding the panel section
  *
@@ -305,6 +372,7 @@ export function runtime_start() {
 	activity_watch(activity_mark);
 	wake_watch(wake_request);
 	idle_watch(lock_enter);
+	notify_watch(notice_changed);
 
 	defer_watch(function() {
 		timers.nav.set(0);
@@ -317,6 +385,7 @@ export function runtime_start() {
 	timers.wake = uloop.timer(-1, wake_run);
 	timers.nav = uloop.timer(-1, nav_flush);
 	timers.idle = uloop.interval(MS_IDLE, idle_check);
+	timers.hold = uloop.timer(-1, notice_release);
 
 	uloop.signal('SIGTERM', function() {
 		backlight_set(false);

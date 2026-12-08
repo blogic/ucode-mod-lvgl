@@ -793,6 +793,26 @@ uc_lv_screen(uc_vm_t *vm, size_t nargs)
 }
 
 /**
+ * uc_lv_layer_top() - lv.layer_top()
+ *
+ * The layer LVGL draws over every screen, for what has to stay in front
+ * whichever screen is loaded.
+ *
+ * Return: the top layer, or null before a display exists.
+ */
+static uc_value_t *
+uc_lv_layer_top(uc_vm_t *vm, size_t nargs)
+{
+	if (!lv_ready) {
+		uc_vm_raise_exception(vm, EXCEPTION_RUNTIME,
+				      "lv.init() has not been called");
+		return NULL;
+	}
+
+	return uclv_widget_wrap(vm, lv_layer_top());
+}
+
+/**
  * uc_lv_screen_create() - lv.screen_create()
  *
  * Return: a screen with no parent, to be shown with lv.screen_load().
@@ -917,12 +937,70 @@ uc_lv_refresh(uc_vm_t *vm, size_t nargs)
 	return ucv_boolean_new(true);
 }
 
+/*
+ * Draws a layer that sits over the screen, such as the top layer, onto a
+ * snapshot of the screen. A snapshot is taken of one tree only, so without
+ * this whatever lives on the top layer would be missing from the picture.
+ */
+static void
+uclv_layer_blend(lv_draw_buf_t *dst, lv_obj_t *layer)
+{
+	lv_draw_buf_t *src;
+	int32_t ox, oy, x, y, w, h;
+	lv_area_t area;
+
+	if (!layer || !lv_obj_get_child_count(layer) ||
+	    lv_obj_has_flag(layer, LV_OBJ_FLAG_HIDDEN))
+		return;
+
+	src = lv_snapshot_take(layer, LV_COLOR_FORMAT_ARGB8888);
+
+	if (!src)
+		return;
+
+	/* lv_snapshot_take() grows the object's area by its extra draw size
+	   on every side, which the size of the picture gives away. */
+	lv_obj_get_coords(layer, &area);
+	w = src->header.w;
+	h = src->header.h;
+	ox = area.x1 - (w - lv_area_get_width(&area)) / 2;
+	oy = area.y1 - (h - lv_area_get_height(&area)) / 2;
+
+	for (y = 0; y < h; y++) {
+		const uint8_t *s = src->data + y * src->header.stride;
+		uint8_t *d;
+		int32_t dy = oy + y;
+
+		if (dy < 0 || dy >= (int32_t)dst->header.h)
+			continue;
+
+		d = dst->data + dy * dst->header.stride;
+
+		for (x = 0; x < w; x++) {
+			int32_t dx = ox + x;
+			uint32_t a = s[x * 4 + 3], i;
+
+			if (!a || dx < 0 || dx >= (int32_t)dst->header.w)
+				continue;
+
+			/* Both are blue, green, red in memory; ARGB8888 adds
+			   alpha last and is not premultiplied. */
+			for (i = 0; i < 3; i++)
+				d[dx * 3 + i] = (s[x * 4 + i] * a +
+						 d[dx * 3 + i] * (255 - a)) / 255;
+		}
+	}
+
+	lv_draw_buf_destroy(src);
+}
+
 /**
  * uc_lv_screenshot() - lv.screenshot(path)
  * @path: where to write a PNG of what is on the panel
  *
  * Re-renders the tree into its own buffer rather than reading the DRM
- * framebuffer back, so it cannot catch a half drawn frame.
+ * framebuffer back, so it cannot catch a half drawn frame. The top layer is
+ * drawn over the screen, as it is on the panel.
  *
  * Return: whether the file was written.
  */
@@ -953,6 +1031,8 @@ uc_lv_screenshot(uc_vm_t *vm, size_t nargs)
 
 	if (!snap)
 		return ucv_boolean_new(false);
+
+	uclv_layer_blend(snap, lv_layer_top());
 
 	w = snap->header.w;
 	h = snap->header.h;
@@ -1134,6 +1214,7 @@ static const uc_function_list_t global_fns[] = {
 	{ "group",		uclv_group_new },
 	{ "screen",		uc_lv_screen },
 	{ "screen_create",	uc_lv_screen_create },
+	{ "layer_top",		uc_lv_layer_top },
 	{ "screen_load",	uc_lv_screen_load },
 	{ "timer_handler",	uc_lv_timer_handler },
 	{ "refresh",		uc_lv_refresh },

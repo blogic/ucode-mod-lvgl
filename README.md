@@ -18,6 +18,9 @@ default search path, as `lvgl.<name>`:
 * `page`, `loader`, `runtime`: the page framework, the page loader, and the
   backlight, idle lock and settings. An application names its uci config and its
   page directory with `runtime_init()` and `loader_init()`.
+* `notify`: a notice across the top of the glass, on the top layer, in front
+  of whatever page is shown. `runtime_notify()` puts one up and lights or wakes
+  an idle panel for it; a tap or the timeout takes it down.
 * `sampler` and `sources`: the source framework, and the clock, cpu, sysinfo,
   temp and weather sources. An application hands its own sources to
   `sampler_init()` beside these.
@@ -39,8 +42,10 @@ specific artwork stays with the application.
   remember the paths they have already been given.
 * lv.timer_handler() to drive from a uloop timer, and lv.refresh(), which
   draws and then waits for the panel to take the frame.
+* lv.screen() and lv.layer_top(), the active screen and the layer drawn over
+  every screen.
 * lv.screenshot(path), so a page can be looked at without standing in front
-  of it.
+  of it. The top layer is in the picture.
 
 Every function a caller can reach carries a kernel-doc header in the source.
 
